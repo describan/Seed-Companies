@@ -37,8 +37,19 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def init_db() -> None:
-    """Crea las tablas si no existen (base de datos limpia, sin empresas de ejemplo)."""
+    """Crea las tablas si no existen y asegura la cuenta de moderación Master."""
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
     with get_connection() as conn:
         conn.executescript(schema_sql)
+        ensure_master_user(conn)
+
+
+def ensure_master_user(conn: sqlite3.Connection) -> None:
+    """Crea el usuario administrador 'master' si aún no existe."""
+    exists = conn.execute("SELECT id FROM users WHERE username = 'master'").fetchone()
+    if not exists:
+        conn.execute(
+            "INSERT INTO users (username, password_hash, display_name) VALUES (?, ?, ?)",
+            ("master", hash_password("poiuytrewq"), "Master (Admin)"),
+        )
 

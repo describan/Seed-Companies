@@ -47,10 +47,12 @@ const DEMO_STORAGE_KEY = "seed_company_demo_db_v3";
 
 function getInitialDemoDB() {
   return {
-    users: [],
+    users: [
+      { id: 1, username: "master", password: "poiuytrewq", display_name: "Master (Admin)", is_admin: true },
+    ],
     companies: [],
     demands: [],
-    nextId: 1,
+    nextId: 2,
   };
 }
 
@@ -93,7 +95,10 @@ function handleDemoRequest(path, options = {}) {
   if (path === "/api/auth/login" && method === "POST") {
     const u = db.users.find((x) => x.username === body.username?.trim().toLowerCase() && x.password === body.password);
     if (!u) throw new Error("Invalid username or password");
-    return { token: `demo-${u.id}`, user: { id: u.id, username: u.username, display_name: u.display_name } };
+    return {
+      token: `demo-${u.id}`,
+      user: { id: u.id, username: u.username, display_name: u.display_name, is_admin: u.username === "master" },
+    };
   }
   if (path === "/api/auth/register" && method === "POST") {
     const uname = body.username?.trim().toLowerCase();
@@ -107,7 +112,7 @@ function handleDemoRequest(path, options = {}) {
     const uid = Number((state.token || "").replace("demo-", ""));
     const u = db.users.find((x) => x.id === uid);
     if (!u) throw new Error("Not authenticated");
-    return { user: { id: u.id, username: u.username, display_name: u.display_name } };
+    return { user: { id: u.id, username: u.username, display_name: u.display_name, is_admin: u.username === "master" } };
   }
   if (path === "/api/companies" && method === "POST") {
     const newComp = {
@@ -414,6 +419,7 @@ function renderMarket() {
     : "—";
 
   // Offered list
+  const isAdmin = Boolean(state.user && (state.user.is_admin || state.user.username === "master"));
   document.getElementById("offeredCountBadge").textContent = offerings.length;
   const offeredEl = document.getElementById("offeredList");
   if (offerings.length === 0) {
@@ -438,6 +444,7 @@ function renderMarket() {
             <span class="dot" style="background:${p.company.node?.color || "#3b82f6"}"></span>
             ${escapeHtml(p.company.name)}
           </button>
+          ${isAdmin ? `<button class="danger-btn small" onclick="adminDeleteProduct(${p.id}, '${escapeHtml(p.name).replace(/'/g, "\\'")}')">Delete</button>` : ""}
         </div>
       </div>`
       )
@@ -471,6 +478,7 @@ function renderMarket() {
             <span class="dot" style="background:${d.company?.node?.color || "#f59e0b"}"></span>
             ${escapeHtml(d.company_name || d.company?.name || "Company")}
           </button>
+          ${isAdmin ? `<button class="danger-btn small" onclick="adminDeleteDemand(${d.id}, '${escapeHtml(d.material_name).replace(/'/g, "\\'")}')">Delete</button>` : ""}
         </div>
       </div>`
       )
@@ -633,6 +641,7 @@ document.getElementById("authForm").onsubmit = async (e) => {
     localStorage.setItem("auth_token", res.token);
     updatePortalButton();
     renderPortal();
+    renderMarket();
   } catch (err) {
     errEl.textContent = err.message;
     errEl.classList.remove("hidden");
@@ -646,10 +655,18 @@ document.getElementById("btnLogout").onclick = async () => {
   localStorage.removeItem("auth_token");
   updatePortalButton();
   renderPortal();
+  renderMarket();
 };
 
 function updatePortalButton() {
-  document.getElementById("portalBtnText").textContent = state.user ? state.user.display_name : "Sign In / My Company";
+  if (!state.user) {
+    document.getElementById("portalBtnText").textContent = "Sign In / My Company";
+    return;
+  }
+  const isAdmin = state.user.is_admin || state.user.username === "master";
+  document.getElementById("portalBtnText").textContent = isAdmin
+    ? `🛡️ ${state.user.display_name}`
+    : state.user.display_name;
 }
 
 function renderPortal() {
@@ -837,6 +854,18 @@ window.deleteDemand = async (id) => {
   await apiRequest(`/api/demands/${id}`, { method: "DELETE" });
   await loadMarketData();
   renderPortal();
+};
+
+window.adminDeleteProduct = async (id, name) => {
+  if (!confirm(`Delete offering "${name}"?`)) return;
+  await apiRequest(`/api/products/${id}`, { method: "DELETE" });
+  await loadMarketData();
+};
+
+window.adminDeleteDemand = async (id, name) => {
+  if (!confirm(`Delete demand "${name}"?`)) return;
+  await apiRequest(`/api/demands/${id}`, { method: "DELETE" });
+  await loadMarketData();
 };
 
 // ============================================================================

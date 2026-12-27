@@ -68,6 +68,10 @@ class AppHandler(BaseHTTPRequestHandler):
             (token,),
         ).fetchone()
 
+    @staticmethod
+    def is_master(user: sqlite3.Row | dict | None) -> bool:
+        return bool(user and user["username"] == "master")
+
     def do_OPTIONS(self) -> None:
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -179,7 +183,9 @@ class AppHandler(BaseHTTPRequestHandler):
             user = self.get_current_user(conn)
             if not user:
                 return self.send_json(401, {"error": "Not authenticated"})
-            return self.send_json(200, {"user": dict(user)})
+            user_dict = dict(user)
+            user_dict["is_admin"] = self.is_master(user)
+            return self.send_json(200, {"user": user_dict})
 
     # ------------------------------------------------------------------
     # Rutas POST
@@ -247,6 +253,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 "id": user["id"],
                 "username": user["username"],
                 "display_name": user["display_name"],
+                "is_admin": self.is_master(user),
             }
 
         self.send_json(200, {"token": token, "user": user_data})
@@ -521,8 +528,8 @@ class AppHandler(BaseHTTPRequestHandler):
             if not user:
                 return self.send_json(401, {"error": "Debes iniciar sesión"})
             comp = conn.execute("SELECT user_id FROM companies WHERE id = ?", (company_id,)).fetchone()
-            if not comp or comp["user_id"] != user["id"]:
-                return self.send_json(403, {"error": "No tienes permiso"})
+            if not comp or (comp["user_id"] != user["id"] and not self.is_master(user)):
+                return self.send_json(403, {"error": "Permission denied"})
             conn.execute("DELETE FROM companies WHERE id = ?", (company_id,))
         self.send_json(200, {"ok": True})
 
@@ -539,8 +546,8 @@ class AppHandler(BaseHTTPRequestHandler):
                 """,
                 (product_id,),
             ).fetchone()
-            if not row or row["user_id"] != user["id"]:
-                return self.send_json(403, {"error": "No tienes permiso"})
+            if not row or (row["user_id"] != user["id"] and not self.is_master(user)):
+                return self.send_json(403, {"error": "Permission denied"})
             conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
         self.send_json(200, {"ok": True})
 
@@ -557,7 +564,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 """,
                 (demand_id,),
             ).fetchone()
-            if not row or row["user_id"] != user["id"]:
+            if not row or (row["user_id"] != user["id"] and not self.is_master(user)):
                 return self.send_json(403, {"error": "Permission denied"})
             conn.execute("DELETE FROM demands WHERE id = ?", (demand_id,))
         self.send_json(200, {"ok": True})
@@ -575,8 +582,8 @@ class AppHandler(BaseHTTPRequestHandler):
                 """,
                 (link_id,),
             ).fetchone()
-            if not row or row["user_id"] != user["id"]:
-                return self.send_json(403, {"error": "No tienes permiso"})
+            if not row or (row["user_id"] != user["id"] and not self.is_master(user)):
+                return self.send_json(403, {"error": "Permission denied"})
             conn.execute("DELETE FROM company_links WHERE id = ?", (link_id,))
         self.send_json(200, {"ok": True})
 
