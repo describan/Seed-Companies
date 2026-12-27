@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Company Network — Products, Services &amp; Nodes</title>
+  <title>Company Network — Material Prices, Supply &amp; Demand</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <!-- TOP BAR: Search, Filters & Player Portal -->
   <header class="topbar">
     <div class="brand">
-      <div class="brand-logo">🌐</div>
+      <div class="brand-logo">📊</div>
       <div>
         <h1>Company Network</h1>
         <span id="modeBadge" class="mode-badge">Connecting...</span>
@@ -23,7 +23,7 @@
         <input
           id="searchInput"
           type="text"
-          placeholder="Search product, service, category, or company (e.g. Medicine, Delivery, Wood)..."
+          placeholder="Search material, service, category, or company (e.g. Medicine, Delivery, Wood)..."
           autocomplete="off"
         />
         <button id="clearSearchBtn" class="clear-btn hidden" title="Clear search">✕</button>
@@ -39,8 +39,8 @@
 
     <div class="topbar-actions">
       <div class="view-toggle">
-        <button id="btnViewMap" class="toggle-btn active">🗺️ Map</button>
-        <button id="btnViewList" class="toggle-btn">📋 Directory</button>
+        <button id="btnViewMarket" class="toggle-btn active">📊 Market &amp; Prices</button>
+        <button id="btnViewList" class="toggle-btn">🏢 Companies</button>
       </div>
       <button id="btnPortal" class="primary-btn">
         👤 <span id="portalBtnText">Sign In / My Company</span>
@@ -50,43 +50,102 @@
 
   <!-- MAIN CONTENT -->
   <main class="main-area">
-    <!-- VIEW 1: INTERACTIVE NODE MAP -->
-    <section id="mapView" class="map-view">
-      <canvas id="mapCanvas"></canvas>
-
-      <!-- Search summary & Legend -->
-      <div class="map-hud-left">
-        <div class="stats-card">
-          <div class="stat">
+    <!-- VIEW 1: MARKET CHARTS, OFFERED & DEMANDED MATERIALS -->
+    <section id="marketView" class="market-view">
+      <div class="market-container">
+        <!-- KPI SUMMARY ROW -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Companies</span>
             <strong id="statCompanies">0</strong>
-            <span>Companies</span>
           </div>
-          <div class="stat">
+          <div class="kpi-card">
+            <span class="kpi-label">Offered Materials</span>
             <strong id="statProducts">0</strong>
-            <span>Products/Serv.</span>
           </div>
-          <div class="stat highlight">
-            <strong id="statMatches">0</strong>
-            <span>Matches</span>
+          <div class="kpi-card">
+            <span class="kpi-label">Demanded Materials</span>
+            <strong id="statDemands">0</strong>
+          </div>
+          <div class="kpi-card highlight">
+            <span class="kpi-label">Avg. Listed Price</span>
+            <strong id="statAvgPrice">—</strong>
           </div>
         </div>
-        <div class="legend-card">
-          <div class="legend-item"><span class="dot green"></span> Available</div>
-          <div class="legend-item"><span class="dot blue"></span> On Request</div>
-          <div class="legend-item"><span class="dot amber"></span> Can Provide</div>
-          <div class="legend-tip">💡 Drag background to pan, scroll to zoom. Sign in to drag your own node.</div>
-        </div>
-      </div>
 
-      <!-- Zoom Controls -->
-      <div class="map-controls">
-        <button id="btnZoomIn" title="Zoom in">+</button>
-        <button id="btnZoomOut" title="Zoom out">−</button>
-        <button id="btnCenter" title="Center map">⌖</button>
+        <!-- MATERIAL PRICES CHART -->
+        <div class="panel-card chart-card">
+          <div class="panel-header">
+            <div>
+              <h2>📈 Material Prices (SC)</h2>
+              <p class="panel-sub">Compare prices across materials and companies (numeric SC values parsed from price notes)</p>
+            </div>
+            <div class="chart-filters">
+              <select id="filterCompanySelect" title="Filter by company">
+                <option value="all">All Companies</option>
+              </select>
+              <select id="filterCategorySelect" title="Filter by category">
+                <option value="all">All Categories</option>
+                <option value="Medicine">Medicine</option>
+                <option value="Delivery">Delivery</option>
+                <option value="Wood">Wood</option>
+                <option value="Water">Water</option>
+                <option value="Stone">Stone</option>
+                <option value="Ores">Ores</option>
+                <option value="Electronics">Electronics</option>
+                <option value="Machines">Machines</option>
+                <option value="Fire Safety">Fire Safety</option>
+                <option value="Farming">Farming</option>
+                <option value="Cooking">Cooking</option>
+                <option value="Building">Building</option>
+                <option value="Masonry">Masonry</option>
+                <option value="Carpentry">Carpentry</option>
+                <option value="Tailoring">Tailoring</option>
+                <option value="Water Treatment">Water Treatment</option>
+                <option value="Food Processing">Food Processing</option>
+                <option value="Stone Processing">Stone Processing</option>
+                <option value="Metalworking">Metalworking</option>
+                <option value="Chemistry">Chemistry</option>
+                <option value="Glassworking">Glassworking</option>
+              </select>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="priceChartCanvas"></canvas>
+            <div id="chartTooltip" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <!-- OFFERED & DEMANDED LISTS -->
+        <div class="lists-grid">
+          <!-- OFFERED MATERIALS -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2>📦 Offered Materials &amp; Services</h2>
+                <p class="panel-sub">Listed offerings with their providing company</p>
+              </div>
+              <span id="offeredCountBadge" class="count-pill">0</span>
+            </div>
+            <div id="offeredList" class="market-list"></div>
+          </div>
+
+          <!-- DEMANDED MATERIALS -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2>📢 Demanded Materials</h2>
+                <p class="panel-sub">Materials companies are actively looking to buy</p>
+              </div>
+              <span id="demandedCountBadge" class="count-pill amber">0</span>
+            </div>
+            <div id="demandedList" class="market-list"></div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- VIEW 2: DIRECTORY CARDS -->
+    <!-- VIEW 2: COMPANIES DIRECTORY -->
     <section id="listView" class="list-view hidden">
       <div id="directoryGrid" class="directory-grid"></div>
     </section>
@@ -112,13 +171,13 @@
         <p id="drawerDesc" class="company-desc"></p>
 
         <div class="drawer-section">
-          <h3>📦 Products &amp; Services</h3>
+          <h3>📦 Offered Products &amp; Services</h3>
           <div id="drawerProducts" class="products-list"></div>
         </div>
 
         <div class="drawer-section">
-          <h3>🔗 Map Connections</h3>
-          <div id="drawerLinks" class="links-list"></div>
+          <h3>📢 Demanded Materials</h3>
+          <div id="drawerDemands" class="products-list"></div>
         </div>
       </div>
     </aside>
@@ -158,7 +217,7 @@
 
         <div class="demo-hint">
           Create a new account in the <strong>Create Account</strong> tab to register your company,
-          list your products or services, and set rates in <strong>SC</strong> (or <strong>SC/km</strong> for delivery routes).
+          publish offered products or services, post material demands, and set rates in <strong>SC</strong> (or <strong>SC/km</strong> for delivery).
         </div>
       </div>
 
@@ -179,7 +238,7 @@
 
         <!-- Company details form -->
         <form id="companyForm" class="portal-box">
-          <h3>🏢 Company &amp; Node Details</h3>
+          <h3>🏢 Company Details</h3>
           <div class="form-grid">
             <label>
               Company Name
@@ -194,7 +253,7 @@
               <input id="compContact" type="text" placeholder="e.g. @your_handle" />
             </label>
             <label>
-              Node Color on Map
+              Company Accent Color
               <input id="compColor" type="color" value="#3b82f6" />
             </label>
           </div>
@@ -210,7 +269,7 @@
 
         <!-- Products and services manager -->
         <div id="productsManager" class="portal-box hidden">
-          <h3>📦 Your Products &amp; Services</h3>
+          <h3>📦 Your Offered Products &amp; Services</h3>
           <form id="productForm" class="form-grid">
             <label>
               Product / Service Name
@@ -266,22 +325,73 @@
               <input id="prodDesc" type="text" placeholder="Quality, lead time..." />
             </label>
             <div class="form-actions full-span">
-              <button type="submit" class="primary-btn small">+ Add to Catalog</button>
+              <button type="submit" class="primary-btn small">+ Add Offering</button>
             </div>
           </form>
 
           <div id="myProductsList" class="my-products-list"></div>
         </div>
 
-        <!-- Connections to other companies -->
-        <div id="linksManager" class="portal-box hidden">
-          <h3>🔗 Connect with Another Company</h3>
-          <form id="linkForm" class="inline-form">
-            <select id="linkTargetSelect"></select>
-            <input id="linkRelation" type="text" placeholder="Relation (e.g. partner, supplier)" value="partner" />
-            <button type="submit" class="secondary-btn small">Connect</button>
+        <!-- Material Demand manager (replaces Partners) -->
+        <div id="demandsManager" class="portal-box hidden">
+          <h3>📢 Material Demand (What Your Company Needs)</h3>
+          <form id="demandForm" class="form-grid">
+            <label>
+              Material Needed
+              <input id="demName" type="text" required placeholder="e.g. Iron Ore" />
+            </label>
+            <label>
+              Category
+              <select id="demCategory" required>
+                <option value="Medicine">Medicine</option>
+                <option value="Delivery">Delivery</option>
+                <option value="Wood">Wood</option>
+                <option value="Water">Water</option>
+                <option value="Stone">Stone</option>
+                <option value="Ores">Ores</option>
+                <option value="Electronics">Electronics</option>
+                <option value="Machines">Machines</option>
+                <option value="Fire Safety">Fire Safety</option>
+                <option value="Farming">Farming</option>
+                <option value="Cooking">Cooking</option>
+                <option value="Building">Building</option>
+                <option value="Masonry">Masonry</option>
+                <option value="Carpentry">Carpentry</option>
+                <option value="Tailoring">Tailoring</option>
+                <option value="Water Treatment">Water Treatment</option>
+                <option value="Food Processing">Food Processing</option>
+                <option value="Stone Processing">Stone Processing</option>
+                <option value="Metalworking">Metalworking</option>
+                <option value="Chemistry">Chemistry</option>
+                <option value="Glassworking">Glassworking</option>
+              </select>
+            </label>
+            <label>
+              Quantity Needed
+              <input id="demQty" type="text" placeholder="e.g. 200 units" />
+            </label>
+            <label>
+              Target / Max Price (SC or SC/km)
+              <input id="demMaxPrice" type="text" placeholder="e.g. 50 SC/u" />
+            </label>
+            <label>
+              Urgency
+              <select id="demUrgency">
+                <option value="low">Low</option>
+                <option value="normal" selected>Normal</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <label>
+              Notes
+              <input id="demNotes" type="text" placeholder="Delivery terms, quality..." />
+            </label>
+            <div class="form-actions full-span">
+              <button type="submit" class="primary-btn small">+ Post Demand</button>
+            </div>
           </form>
-          <div id="myLinksList" class="my-links-list"></div>
+
+          <div id="myDemandsList" class="my-products-list"></div>
         </div>
       </div>
     </div>

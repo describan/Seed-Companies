@@ -130,17 +130,23 @@ class AppHandler(BaseHTTPRequestHandler):
                 """
             ).fetchall()
 
-            links_rows = conn.execute(
+            demands_rows = conn.execute(
                 """
-                SELECT id, source_company_id, target_company_id, relation_type
-                FROM company_links
-                ORDER BY id ASC
+                SELECT d.id, d.company_id, d.material_name, d.category, d.quantity, d.max_price, d.urgency, d.notes,
+                       c.name AS company_name
+                FROM demands d
+                JOIN companies c ON c.id = d.company_id
+                ORDER BY d.id DESC
                 """
             ).fetchall()
 
         products_by_company: dict[int, list[dict]] = {}
         for p in products_rows:
             products_by_company.setdefault(p["company_id"], []).append(dict(p))
+
+        demands_by_company: dict[int, list[dict]] = {}
+        for d in demands_rows:
+            demands_by_company.setdefault(d["company_id"], []).append(dict(d))
 
         companies = []
         for c in companies_rows:
@@ -161,11 +167,12 @@ class AppHandler(BaseHTTPRequestHandler):
                         "radius": c["radius"] or 34,
                     },
                     "products": products_by_company.get(c["id"], []),
+                    "demands": demands_by_company.get(c["id"], []),
                 }
             )
 
-        links = [dict(l) for l in links_rows]
-        self.send_json(200, {"companies": companies, "links": links})
+        demands = [dict(d) for d in demands_rows]
+        self.send_json(200, {"companies": companies, "demands": demands})
 
     def handle_me(self) -> None:
         with get_connection() as conn:
@@ -194,6 +201,8 @@ class AppHandler(BaseHTTPRequestHandler):
             return self.handle_create_company(body)
         if path == "/api/products":
             return self.handle_create_product(body)
+        if path == "/api/demands":
+            return self.handle_create_demand(body)
         if path == "/api/links":
             return self.handle_create_link(body)
 
@@ -320,6 +329,38 @@ class AppHandler(BaseHTTPRequestHandler):
             product_id = cur.lastrowid
 
         self.send_json(201, {"id": product_id})
+
+    def handle_create_demand(self, body: dict) -> None:
+        company_id = body.get("company_id")
+        material_name = (body.get("material_name") or "").strip()
+        category = (body.get("category") or "Medicine").strip()
+        quantity = (body.get("quantity") or "").strip()
+        max_price = (body.get("max_price") or "").strip()
+        urgency = body.get("urgency", "normal")
+        notes = (body.get("notes") or "").strip()
+
+        if not company_id or not material_name:
+            return self.send_json(400, {"error": "Missing company or material name"})
+
+        with get_connection() as conn:
+            user = self.get_current_user(conn)
+            if not user:
+                return self.send_json(401, {"error": "Please sign in"})
+
+            comp = conn.execute("SELECT user_id FROM companies WHERE id = ?", (company_id,)).fetchone()
+            if not comp or comp["user_id"] != user["id"]:
+                return self.send_json(403, {"error": "You do not have permission for this company"})
+
+            cur = conn.execute(
+                """
+                INSERT INTO demands (company_id, material_name, category, quantity, max_price, urgency, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (company_id, material_name, category, quantity, max_price, urgency, notes),
+            )
+            demand_id = cur.lastrowid
+
+        self.send_json(201, {"id": demand_id})
 
     def handle_create_link(self, body: dict) -> None:
         src = body.get("source_company_id")
@@ -467,6 +508,8 @@ class AppHandler(BaseHTTPRequestHandler):
                 return self.handle_delete_company(entity_id)
             if parts[1] == "products":
                 return self.handle_delete_product(entity_id)
+            if parts[1] == "demands":
+                return self.handle_delete_demand(entity_id)
             if parts[1] == "links":
                 return self.handle_delete_link(entity_id)
 
@@ -499,6 +542,24 @@ class AppHandler(BaseHTTPRequestHandler):
             if not row or row["user_id"] != user["id"]:
                 return self.send_json(403, {"error": "No tienes permiso"})
             conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
+        self.send_json(200, {"ok": True})
+
+    def handle_delete_demand(self, demand_id: int) -> None:
+        with get_connection() as conn:
+            user = self.get_current_user(conn)
+            if not user:
+                return self.send_json(401, {"error": "Please sign in"})
+            row = conn.execute(
+                """
+                SELECT c.user_id FROM demands d
+                JOIN companies c ON c.id = d.company_id
+                WHERE d.id = ?
+                """,
+                (demand_id,),
+            ).fetchone()
+            if not row or row["user_id"] != user["id"]:
+                return self.send_json(403, {"error": "Permission denied"})
+            conn.execute("DELETE FROM demands WHERE id = ?", (demand_id,))
         self.send_json(200, {"ok": True})
 
     def handle_delete_link(self, link_id: int) -> None:
