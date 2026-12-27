@@ -1,0 +1,14 @@
+# Base de datos en vivo (no subir ni sobrescribir en el servidor)
+backend/database.db
+*.db
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
