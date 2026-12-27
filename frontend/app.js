@@ -18,6 +18,47 @@ const URGENCY_LABEL = {
   high: "High urgency",
 };
 
+const CATEGORY_MAX_PRICE_SC = {
+  Medicine: 500,
+  Food: 500,
+  Plants: 500,
+  Farming: 500,
+  Cooking: 500,
+  "Food Processing": 500,
+  "Water Treatment": 500,
+  Delivery: 1000,
+  Wood: 5000,
+  Stone: 5000,
+  Ores: 5000,
+  "Fire Safety": 5000,
+  Masonry: 5000,
+  Carpentry: 5000,
+  "Stone Processing": 5000,
+  Chemistry: 5000,
+  Glassworking: 5000,
+  Building: 10000,
+  Tailoring: 10000,
+  Electronics: 50000,
+  Metalworking: 98000,
+  Machines: 5000000,
+};
+
+function validatePriceInput(priceText, category) {
+  if (!priceText) return null;
+  if (/-\s*\d/.test(priceText)) return "Price cannot be negative.";
+  const maxAllowed = CATEGORY_MAX_PRICE_SC[category] || 5000;
+  const matches = String(priceText).replace(/,/g, ".").match(/\d+(?:\.\d+)?/g);
+  if (!matches) return null;
+  for (const m of matches) {
+    const val = Number(m);
+    if (val <= 0) return "Price must be greater than 0 SC.";
+    if (val > maxAllowed) {
+      return `Price exceeds the maximum allowed limit for ${category} (${maxAllowed.toLocaleString("en-US")} SC).`;
+    }
+  }
+  return null;
+}
+
 // ============================================================================
 // GLOBAL STATE
 // ============================================================================
@@ -37,7 +78,16 @@ const state = {
   editingCompanyId: null,
 
   // Chart bar hitboxes for hover tooltip
-  chartBars: [],
+  chartBars: {
+    low: [],
+    high: [],
+    demandLow: [],
+    demandHigh: [],
+  },
+  donutSlices: {
+    offered: [],
+    demanded: [],
+  },
 };
 
 // ============================================================================
@@ -259,146 +309,410 @@ function updateCompanyFilterDropdown() {
 }
 
 // ============================================================================
-// MATERIAL PRICES BAR CHART (CANVAS)
+// MATERIAL PRICES & DEMAND BAR CHARTS (CANVAS)
 // ============================================================================
-const chartCanvas = document.getElementById("priceChartCanvas");
-const chartCtx = chartCanvas.getContext("2d");
-const chartTooltip = document.getElementById("chartTooltip");
+const CHART_CONFIGS = [
+  {
+    key: "low",
+    canvas: document.getElementById("priceChartLowCanvas"),
+    tooltip: document.getElementById("chartTooltipLow"),
+  },
+  {
+    key: "high",
+    canvas: document.getElementById("priceChartHighCanvas"),
+    tooltip: document.getElementById("chartTooltipHigh"),
+  },
+  {
+    key: "demandLow",
+    canvas: document.getElementById("demandChartLowCanvas"),
+    tooltip: document.getElementById("chartTooltipDemandLow"),
+  },
+  {
+    key: "demandHigh",
+    canvas: document.getElementById("demandChartHighCanvas"),
+    tooltip: document.getElementById("chartTooltipDemandHigh"),
+  },
+];
 
-function drawPriceChart() {
-  const rect = chartCanvas.parentElement.getBoundingClientRect();
+function formatCompactSC(val) {
+  if (val >= 1000000) return `${(val / 1000000).toFixed(1).replace(/\.0$/, "")}M SC`;
+  if (val >= 10000) return `${Math.round(val / 1000)}k SC`;
+  return `${Math.round(val).toLocaleString("en-US")} SC`;
+}
+
+function renderBarChart(cfg, items, emptyTitle, emptySub) {
+  const canvas = cfg.canvas;
+  const ctx = canvas.getContext("2d");
+  const rect = canvas.parentElement.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return;
 
   const dpr = window.devicePixelRatio || 1;
-  chartCanvas.width = rect.width * dpr;
-  chartCanvas.height = rect.height * dpr;
-  chartCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const w = rect.width;
   const h = rect.height;
-  chartCtx.clearRect(0, 0, w, h);
-  state.chartBars = [];
+  ctx.clearRect(0, 0, w, h);
+  state.chartBars[cfg.key] = [];
 
-  const priced = getFilteredOfferings()
-    .map((item) => ({ ...item, numericPrice: parseNumericPrice(item.price_note) }))
-    .filter((item) => item.numericPrice !== null && item.numericPrice > 0)
-    .slice(0, 18);
-
-  if (priced.length === 0) {
-    chartCtx.save();
-    chartCtx.fillStyle = "rgba(148, 163, 184, 0.85)";
-    chartCtx.font = "600 15px Segoe UI, sans-serif";
-    chartCtx.textAlign = "center";
-    const msg =
-      state.companies.length === 0
-        ? "No companies or material prices yet."
-        : "No priced materials match the current filter.";
-    chartCtx.fillText(msg, w / 2, h / 2 - 10);
-    chartCtx.font = "12.5px Segoe UI, sans-serif";
-    chartCtx.fillStyle = "rgba(148, 163, 184, 0.65)";
-    chartCtx.fillText(
-      "Sign in via «Sign In / My Company» to add offerings with prices in SC or SC/km.",
-      w / 2,
-      h / 2 + 14
-    );
-    chartCtx.restore();
+  const sliced = items.slice(0, 18);
+  if (sliced.length === 0) {
+    ctx.save();
+    ctx.fillStyle = "rgba(148, 163, 184, 0.85)";
+    ctx.font = "600 15px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(emptyTitle, w / 2, h / 2 - 10);
+    ctx.font = "12.5px Segoe UI, sans-serif";
+    ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+    ctx.fillText(emptySub, w / 2, h / 2 + 14);
+    ctx.restore();
     return;
   }
 
-  const pad = { top: 28, right: 24, bottom: 64, left: 64 };
+  const pad = { top: 28, right: 24, bottom: 64, left: 72 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
-  const maxVal = Math.max(...priced.map((d) => d.numericPrice)) * 1.15;
+  const maxVal = Math.max(...sliced.map((d) => d.numericPrice)) * 1.15;
 
   // Horizontal grid lines & Y axis labels (SC)
   const ticks = 4;
-  chartCtx.save();
-  chartCtx.font = "11px Segoe UI, sans-serif";
-  chartCtx.textAlign = "right";
-  chartCtx.textBaseline = "middle";
+  ctx.save();
+  ctx.font = "11px Segoe UI, sans-serif";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
   for (let i = 0; i <= ticks; i++) {
     const val = (maxVal / ticks) * i;
     const y = pad.top + plotH - (val / maxVal) * plotH;
-    chartCtx.strokeStyle = "rgba(148, 163, 184, 0.12)";
-    chartCtx.beginPath();
-    chartCtx.moveTo(pad.left, y);
-    chartCtx.lineTo(w - pad.right, y);
-    chartCtx.stroke();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(w - pad.right, y);
+    ctx.stroke();
 
-    chartCtx.fillStyle = "#94a3b8";
-    chartCtx.fillText(`${Math.round(val)} SC`, pad.left - 8, y);
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText(formatCompactSC(val), pad.left - 8, y);
   }
-  chartCtx.restore();
+  ctx.restore();
 
-  // Bars
-  const slotW = plotW / priced.length;
+  const slotW = plotW / sliced.length;
   const barW = Math.min(54, Math.max(18, slotW * 0.62));
 
-  priced.forEach((item, idx) => {
+  sliced.forEach((item, idx) => {
     const barH = (item.numericPrice / maxVal) * plotH;
     const x = pad.left + idx * slotW + (slotW - barW) / 2;
     const y = pad.top + plotH - barH;
 
-    chartCtx.save();
-    chartCtx.fillStyle = item.company.node?.color || "#3b82f6";
-    chartCtx.beginPath();
-    chartCtx.roundRect(x, y, barW, barH, [6, 6, 0, 0]);
-    chartCtx.fill();
+    ctx.save();
+    ctx.fillStyle = item.barColor || "#3b82f6";
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, barH, [6, 6, 0, 0]);
+    ctx.fill();
 
-    // Price label above bar
-    chartCtx.fillStyle = "#f1f5f9";
-    chartCtx.font = "bold 11px Segoe UI, sans-serif";
-    chartCtx.textAlign = "center";
-    chartCtx.fillText(`${item.numericPrice} SC`, x + barW / 2, y - 8);
+    ctx.fillStyle = "#f1f5f9";
+    ctx.font = "bold 11px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(formatCompactSC(item.numericPrice), x + barW / 2, y - 8);
 
-    // Material name below X axis
-    chartCtx.fillStyle = "#cbd5e1";
-    chartCtx.font = "11px Segoe UI, sans-serif";
-    const shortName = item.name.length > 13 ? item.name.slice(0, 12) + "…" : item.name;
-    chartCtx.fillText(shortName, x + barW / 2, pad.top + plotH + 16);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "11px Segoe UI, sans-serif";
+    const shortName = item.label.length > 13 ? item.label.slice(0, 12) + "…" : item.label;
+    ctx.fillText(shortName, x + barW / 2, pad.top + plotH + 16);
 
-    // Company name below material
-    chartCtx.fillStyle = "#64748b";
-    chartCtx.font = "10px Segoe UI, sans-serif";
-    const shortComp = item.company.name.length > 13 ? item.company.name.slice(0, 12) + "…" : item.company.name;
-    chartCtx.fillText(shortComp, x + barW / 2, pad.top + plotH + 32);
-    chartCtx.restore();
+    ctx.fillStyle = "#64748b";
+    ctx.font = "10px Segoe UI, sans-serif";
+    const shortComp = item.companyName.length > 13 ? item.companyName.slice(0, 12) + "…" : item.companyName;
+    ctx.fillText(shortComp, x + barW / 2, pad.top + plotH + 32);
+    ctx.restore();
 
-    state.chartBars.push({ x, y, w: barW, h: barH, item });
+    state.chartBars[cfg.key].push({ x, y, w: barW, h: barH, item });
   });
 }
 
-chartCanvas.addEventListener("mousemove", (e) => {
-  const rect = chartCanvas.getBoundingClientRect();
-  const mx = e.clientX - rect.left;
-  const my = e.clientY - rect.top;
-  const hit = state.chartBars.find((b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
+function drawAllCharts() {
+  const offerings = getFilteredOfferings()
+    .map((o) => ({
+      ...o,
+      numericPrice: parseNumericPrice(o.price_note),
+      label: o.name,
+      companyName: o.company.name,
+      companyId: o.company.id,
+      barColor: o.company.node?.color || "#3b82f6",
+      badgeText: AVAILABILITY_LABEL[o.availability],
+      priceDisplay: o.price_note,
+    }))
+    .filter((o) => o.numericPrice !== null && o.numericPrice > 0);
 
-  if (!hit) {
-    chartTooltip.classList.add("hidden");
-    chartCanvas.style.cursor = "default";
+  const lowOfferings = offerings.filter((o) => o.numericPrice < 20000);
+  const highOfferings = offerings.filter((o) => o.numericPrice >= 20000);
+
+  const demands = getFilteredDemands()
+    .map((d) => ({
+      ...d,
+      numericPrice: parseNumericPrice(d.max_price),
+      label: d.material_name,
+      companyName: d.company_name || d.company?.name || "Company",
+      companyId: d.company_id,
+      barColor: d.company?.node?.color || "#f59e0b",
+      badgeText: URGENCY_LABEL[d.urgency] || d.urgency,
+      priceDisplay: `Max ${d.max_price}`,
+    }))
+    .filter((d) => d.numericPrice !== null && d.numericPrice > 0);
+
+  const lowDemands = demands.filter((d) => d.numericPrice < 20000);
+  const highDemands = demands.filter((d) => d.numericPrice >= 20000);
+
+  renderBarChart(
+    CHART_CONFIGS[0],
+    lowOfferings,
+    "No standard-priced offerings (< 20,000 SC) match.",
+    "Add offerings below 20,000 SC via «Sign In / My Company»."
+  );
+  renderBarChart(
+    CHART_CONFIGS[1],
+    highOfferings,
+    "No high-value offerings (≥ 20,000 SC) match.",
+    "High-ticket offerings (Electronics, Metalworking, Machines) appear here."
+  );
+  renderBarChart(
+    CHART_CONFIGS[2],
+    lowDemands,
+    "No standard-priced demands (< 20,000 SC) match.",
+    "Post material demands below 20,000 SC via «Sign In / My Company»."
+  );
+  renderBarChart(
+    CHART_CONFIGS[3],
+    highDemands,
+    "No high-value demands (≥ 20,000 SC) match.",
+    "High-ticket material demands (20,000 SC and above) appear here."
+  );
+
+  drawAllDonuts();
+}
+
+// ============================================================================
+// DONUT CHARTS (MOST OFFERED & MOST DEMANDED ITEMS)
+// ============================================================================
+const DONUT_PALETTE = [
+  "#3b82f6",
+  "#10b981",
+  "#f59e0b",
+  "#8b5cf6",
+  "#ec4899",
+  "#06b6d4",
+  "#f97316",
+  "#64748b",
+];
+
+const DONUT_CONFIGS = [
+  {
+    key: "offered",
+    canvas: document.getElementById("donutOfferedCanvas"),
+    tooltip: document.getElementById("donutTooltipOffered"),
+    legend: document.getElementById("donutLegendOffered"),
+  },
+  {
+    key: "demanded",
+    canvas: document.getElementById("donutDemandedCanvas"),
+    tooltip: document.getElementById("donutTooltipDemanded"),
+    legend: document.getElementById("donutLegendDemanded"),
+  },
+];
+
+function aggregateTopItems(names) {
+  const counts = new Map();
+  const displayNames = new Map();
+  for (const raw of names) {
+    const clean = (raw || "").trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    counts.set(key, (counts.get(key) || 0) + 1);
+    if (!displayNames.has(key)) displayNames.set(key, clean);
+  }
+  const sorted = [...counts.entries()]
+    .map(([k, count]) => ({ label: displayNames.get(k), count }))
+    .sort((a, b) => b.count - a.count);
+
+  if (sorted.length <= 7) return sorted;
+  const top = sorted.slice(0, 7);
+  const otherCount = sorted.slice(7).reduce((acc, x) => acc + x.count, 0);
+  top.push({ label: "Other", count: otherCount });
+  return top;
+}
+
+function renderDonut(cfg, slices, emptyMsg) {
+  const canvas = cfg.canvas;
+  const ctx = canvas.getContext("2d");
+  const rect = canvas.parentElement.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const w = rect.width;
+  const h = rect.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const outerR = Math.min(w, h) / 2 - 8;
+  const innerR = outerR * 0.56;
+
+  ctx.clearRect(0, 0, w, h);
+  state.donutSlices[cfg.key] = [];
+
+  const total = slices.reduce((acc, s) => acc + s.count, 0);
+  if (total === 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true);
+    ctx.fillStyle = "rgba(148, 163, 184, 0.14)";
+    ctx.fill();
+    ctx.fillStyle = "rgba(148, 163, 184, 0.75)";
+    ctx.font = "600 12px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("No data", cx, cy);
+    ctx.restore();
+    cfg.legend.innerHTML = `<p style="color:var(--muted);font-size:12.5px">${emptyMsg}</p>`;
     return;
   }
 
-  const it = hit.item;
-  chartCanvas.style.cursor = "pointer";
-  chartTooltip.innerHTML = `
-    <strong>${escapeHtml(it.name)}</strong><br/>
-    🏢 ${escapeHtml(it.company.name)} · ${escapeHtml(it.category)}<br/>
-    💰 ${escapeHtml(it.price_note)} · ${AVAILABILITY_LABEL[it.availability]}
-  `;
-  chartTooltip.style.left = `${Math.min(rect.width - 210, mx + 12)}px`;
-  chartTooltip.style.top = `${Math.max(8, my - 46)}px`;
-  chartTooltip.classList.remove("hidden");
+  let angle = -Math.PI / 2;
+  slices.forEach((s, idx) => {
+    const color = DONUT_PALETTE[idx % DONUT_PALETTE.length];
+    const sweep = (s.count / total) * Math.PI * 2;
+    const endAngle = angle + sweep;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, angle, endAngle);
+    ctx.arc(cx, cy, innerR, endAngle, angle, true);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = "#0b1120";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    state.donutSlices[cfg.key].push({
+      startAngle: angle,
+      endAngle,
+      cx,
+      cy,
+      innerR,
+      outerR,
+      label: s.label,
+      count: s.count,
+      pct: Math.round((s.count / total) * 100),
+    });
+
+    angle = endAngle;
+  });
+
+  // Center total label
+  ctx.save();
+  ctx.fillStyle = "#f1f5f9";
+  ctx.font = "bold 20px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(total), cx, cy - 7);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "11px Segoe UI, sans-serif";
+  ctx.fillText("listings", cx, cy + 12);
+  ctx.restore();
+
+  cfg.legend.innerHTML = slices
+    .map((s, idx) => {
+      const color = DONUT_PALETTE[idx % DONUT_PALETTE.length];
+      const pct = Math.round((s.count / total) * 100);
+      return `
+        <div class="donut-legend-item">
+          <div class="donut-legend-left">
+            <span class="dot" style="background:${color}"></span>
+            <span class="donut-legend-label">${escapeHtml(s.label)}</span>
+          </div>
+          <span class="donut-legend-val">${s.count} (${pct}%)</span>
+        </div>`;
+    })
+    .join("");
+}
+
+function drawAllDonuts() {
+  const offeredSlices = aggregateTopItems(getFilteredOfferings().map((o) => o.name));
+  const demandedSlices = aggregateTopItems(getFilteredDemands().map((d) => d.material_name));
+
+  renderDonut(DONUT_CONFIGS[0], offeredSlices, "No offered items match the current filters.");
+  renderDonut(DONUT_CONFIGS[1], demandedSlices, "No demanded items match the current filters.");
+}
+
+DONUT_CONFIGS.forEach((cfg) => {
+  cfg.canvas.addEventListener("mousemove", (e) => {
+    const rect = cfg.canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const slices = state.donutSlices[cfg.key];
+    if (!slices.length) return;
+
+    const { cx, cy, innerR, outerR } = slices[0];
+    const dist = Math.hypot(mx - cx, my - cy);
+    if (dist < innerR || dist > outerR) {
+      cfg.tooltip.classList.add("hidden");
+      return;
+    }
+
+    let ang = Math.atan2(my - cy, mx - cx);
+    if (ang < -Math.PI / 2) ang += Math.PI * 2;
+    const hit = slices.find((s) => ang >= s.startAngle && ang <= s.endAngle);
+    if (!hit) {
+      cfg.tooltip.classList.add("hidden");
+      return;
+    }
+
+    cfg.tooltip.innerHTML = `<strong>${escapeHtml(hit.label)}</strong><br/>${hit.count} listings (${hit.pct}%)`;
+    cfg.tooltip.style.left = `${Math.min(rect.width - 140, mx + 10)}px`;
+    cfg.tooltip.style.top = `${Math.max(6, my - 38)}px`;
+    cfg.tooltip.classList.remove("hidden");
+  });
+
+  cfg.canvas.addEventListener("mouseleave", () => cfg.tooltip.classList.add("hidden"));
 });
 
-chartCanvas.addEventListener("mouseleave", () => chartTooltip.classList.add("hidden"));
-chartCanvas.addEventListener("click", (e) => {
-  const rect = chartCanvas.getBoundingClientRect();
-  const mx = e.clientX - rect.left;
-  const my = e.clientY - rect.top;
-  const hit = state.chartBars.find((b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
-  if (hit) openCompanyDrawer(hit.item.company.id);
+CHART_CONFIGS.forEach((cfg) => {
+  cfg.canvas.addEventListener("mousemove", (e) => {
+    const rect = cfg.canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const hit = state.chartBars[cfg.key].find((b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
+
+    if (!hit) {
+      cfg.tooltip.classList.add("hidden");
+      cfg.canvas.style.cursor = "default";
+      return;
+    }
+
+    const it = hit.item;
+    cfg.canvas.style.cursor = "pointer";
+    cfg.tooltip.innerHTML = `
+      <strong>${escapeHtml(it.label)}</strong><br/>
+      🏢 ${escapeHtml(it.companyName)} · ${escapeHtml(it.category)}<br/>
+      💰 ${escapeHtml(it.priceDisplay)} · ${it.badgeText}
+    `;
+    cfg.tooltip.style.left = `${Math.min(rect.width - 210, mx + 12)}px`;
+    cfg.tooltip.style.top = `${Math.max(8, my - 46)}px`;
+    cfg.tooltip.classList.remove("hidden");
+  });
+
+  cfg.canvas.addEventListener("mouseleave", () => cfg.tooltip.classList.add("hidden"));
+  cfg.canvas.addEventListener("click", (e) => {
+    const rect = cfg.canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const hit = state.chartBars[cfg.key].find((b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
+    if (hit && hit.item.companyId) openCompanyDrawer(hit.item.companyId);
+  });
 });
 
 // ============================================================================
@@ -451,15 +765,9 @@ function renderMarket() {
       .join("");
   }
 
-  // Demanded list
-  document.getElementById("demandedCountBadge").textContent = demands.length;
-  const demandedEl = document.getElementById("demandedList");
-  if (demands.length === 0) {
-    demandedEl.innerHTML = `<p style="color:var(--muted);font-size:13px">No material demands posted yet.</p>`;
-  } else {
-    demandedEl.innerHTML = demands
-      .map(
-        (d) => `
+  document.getElementById("demandedList").innerHTML = demands.length ? demands
+    .map(
+      (d) => `
       <div class="market-row">
         <div class="market-row-main">
           <div class="market-row-title">
@@ -481,11 +789,10 @@ function renderMarket() {
           ${isAdmin ? `<button class="danger-btn small" onclick="adminDeleteDemand(${d.id}, '${escapeHtml(d.material_name).replace(/'/g, "\\'")}')">Delete</button>` : ""}
         </div>
       </div>`
-      )
-      .join("");
-  }
+    )
+    .join("") : `<p style="color:var(--muted);font-size:13px">No material demands posted yet.</p>`;
 
-  drawPriceChart();
+  drawAllCharts();
 }
 
 function renderDirectory() {
@@ -808,22 +1115,69 @@ document.getElementById("btnDeleteCompany").onclick = async () => {
   renderPortal();
 };
 
+function formatPriceWithUnit(rawNumber, category) {
+  const trimmed = String(rawNumber || "").trim();
+  if (!trimmed) return "";
+  const unit = category === "Delivery" ? "SC/km" : "SC";
+  return `${trimmed} ${unit}`;
+}
+
+function updateStepperMeta(catSelectId, inputId, hintId, unitId) {
+  const cat = document.getElementById(catSelectId).value;
+  const maxAllowed = CATEGORY_MAX_PRICE_SC[cat] || 5000;
+  const unit = cat === "Delivery" ? "SC/km" : "SC";
+  document.getElementById(hintId).textContent = `Max ${maxAllowed.toLocaleString("en-US")} ${unit}`;
+  document.getElementById(unitId).textContent = unit;
+  document.getElementById(inputId).max = String(maxAllowed);
+}
+
+document.getElementById("prodCategory").addEventListener("change", () => {
+  updateStepperMeta("prodCategory", "prodPrice", "prodMaxHint", "prodUnitTag");
+});
+document.getElementById("demCategory").addEventListener("change", () => {
+  updateStepperMeta("demCategory", "demMaxPrice", "demMaxHint", "demUnitTag");
+});
+
+document.querySelectorAll(".step-btn").forEach((btn) => {
+  btn.onclick = () => {
+    const input = document.getElementById(btn.dataset.target);
+    const delta = Number(btn.dataset.step);
+    const maxVal = Number(input.max) || 5000;
+    const current = Number(input.value) || 0;
+    const next = Math.min(maxVal, Math.max(1, current + delta));
+    input.value = String(next);
+  };
+});
+
 document.getElementById("productForm").onsubmit = async (e) => {
   e.preventDefault();
   if (!state.editingCompanyId) return;
+  const category = document.getElementById("prodCategory").value;
+  const rawPrice = document.getElementById("prodPrice").value;
+  const priceNote = formatPriceWithUnit(rawPrice, category);
+  const priceErr = validatePriceInput(priceNote, category);
+  if (priceErr) {
+    alert(priceErr);
+    return;
+  }
   const payload = {
     company_id: state.editingCompanyId,
     name: document.getElementById("prodName").value,
     type: document.getElementById("prodType").value,
-    category: document.getElementById("prodCategory").value,
+    category,
     availability: document.getElementById("prodAvail").value,
-    price_note: document.getElementById("prodPrice").value,
+    price_note: priceNote,
     description: document.getElementById("prodDesc").value,
   };
-  await apiRequest("/api/products", { method: "POST", body: JSON.stringify(payload) });
-  e.target.reset();
-  await loadMarketData();
-  renderPortal();
+  try {
+    await apiRequest("/api/products", { method: "POST", body: JSON.stringify(payload) });
+    e.target.reset();
+    updateStepperMeta("prodCategory", "prodPrice", "prodMaxHint", "prodUnitTag");
+    await loadMarketData();
+    renderPortal();
+  } catch (err) {
+    alert(err.message);
+  }
 };
 
 window.deleteProduct = async (id) => {
@@ -835,19 +1189,32 @@ window.deleteProduct = async (id) => {
 document.getElementById("demandForm").onsubmit = async (e) => {
   e.preventDefault();
   if (!state.editingCompanyId) return;
+  const category = document.getElementById("demCategory").value;
+  const rawMaxPrice = document.getElementById("demMaxPrice").value;
+  const maxPrice = formatPriceWithUnit(rawMaxPrice, category);
+  const priceErr = validatePriceInput(maxPrice, category);
+  if (priceErr) {
+    alert(priceErr);
+    return;
+  }
   const payload = {
     company_id: state.editingCompanyId,
     material_name: document.getElementById("demName").value,
-    category: document.getElementById("demCategory").value,
+    category,
     quantity: document.getElementById("demQty").value,
-    max_price: document.getElementById("demMaxPrice").value,
+    max_price: maxPrice,
     urgency: document.getElementById("demUrgency").value,
     notes: document.getElementById("demNotes").value,
   };
-  await apiRequest("/api/demands", { method: "POST", body: JSON.stringify(payload) });
-  e.target.reset();
-  await loadMarketData();
-  renderPortal();
+  try {
+    await apiRequest("/api/demands", { method: "POST", body: JSON.stringify(payload) });
+    e.target.reset();
+    updateStepperMeta("demCategory", "demMaxPrice", "demMaxHint", "demUnitTag");
+    await loadMarketData();
+    renderPortal();
+  } catch (err) {
+    alert(err.message);
+  }
 };
 
 window.deleteDemand = async (id) => {
@@ -913,7 +1280,7 @@ document.getElementById("btnViewMarket").onclick = () => {
   document.getElementById("btnViewList").classList.remove("active");
   document.getElementById("marketView").classList.remove("hidden");
   document.getElementById("listView").classList.add("hidden");
-  drawPriceChart();
+  drawAllCharts();
 };
 
 document.getElementById("btnViewList").onclick = () => {
@@ -970,7 +1337,9 @@ async function init() {
     }
   }
   updatePortalButton();
+  updateStepperMeta("prodCategory", "prodPrice", "prodMaxHint", "prodUnitTag");
+  updateStepperMeta("demCategory", "demMaxPrice", "demMaxHint", "demUnitTag");
 }
 
-window.addEventListener("resize", drawPriceChart);
+window.addEventListener("resize", drawAllCharts);
 init();

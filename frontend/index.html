@@ -73,12 +73,12 @@
           </div>
         </div>
 
-        <!-- MATERIAL PRICES CHART -->
+        <!-- MATERIAL PRICES CHARTS (STACKED FULL-WIDTH) -->
         <div class="panel-card chart-card">
           <div class="panel-header">
             <div>
-              <h2>📈 Material Prices (SC)</h2>
-              <p class="panel-sub">Compare prices across materials and companies (numeric SC values parsed from price notes)</p>
+              <h2>📈 Material Prices — Standard (&lt; 20,000 SC)</h2>
+              <p class="panel-sub">Offered materials and services priced below 20,000 SC</p>
             </div>
             <div class="chart-filters">
               <select id="filterCompanySelect" title="Filter by company">
@@ -87,9 +87,10 @@
               <select id="filterCategorySelect" title="Filter by category">
                 <option value="all">All Categories</option>
                 <option value="Medicine">Medicine</option>
+                <option value="Food">Food</option>
+                <option value="Plants">Plants</option>
                 <option value="Delivery">Delivery</option>
                 <option value="Wood">Wood</option>
-                <option value="Water">Water</option>
                 <option value="Stone">Stone</option>
                 <option value="Ores">Ores</option>
                 <option value="Electronics">Electronics</option>
@@ -111,8 +112,47 @@
             </div>
           </div>
           <div class="chart-wrap">
-            <canvas id="priceChartCanvas"></canvas>
-            <div id="chartTooltip" class="chart-tooltip hidden"></div>
+            <canvas id="priceChartLowCanvas"></canvas>
+            <div id="chartTooltipLow" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <div class="panel-card chart-card">
+          <div class="panel-header">
+            <div>
+              <h2>💎 High-Value Material Prices (≥ 20,000 SC)</h2>
+              <p class="panel-sub">High-ticket offerings such as Electronics, Metalworking, and Machines (20,000 SC and above)</p>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="priceChartHighCanvas"></canvas>
+            <div id="chartTooltipHigh" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <div class="panel-card chart-card">
+          <div class="panel-header">
+            <div>
+              <h2>📢 Demanded Materials — Standard (&lt; 20,000 SC)</h2>
+              <p class="panel-sub">Target prices below 20,000 SC that companies are offering to pay</p>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="demandChartLowCanvas"></canvas>
+            <div id="chartTooltipDemandLow" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <div class="panel-card chart-card">
+          <div class="panel-header">
+            <div>
+              <h2>📢 High-Value Demanded Materials (≥ 20,000 SC)</h2>
+              <p class="panel-sub">High-ticket demanded materials priced at 20,000 SC and above</p>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="demandChartHighCanvas"></canvas>
+            <div id="chartTooltipDemandHigh" class="chart-tooltip hidden"></div>
           </div>
         </div>
 
@@ -140,6 +180,41 @@
               <span id="demandedCountBadge" class="count-pill amber">0</span>
             </div>
             <div id="demandedList" class="market-list"></div>
+          </div>
+        </div>
+
+        <!-- DONUT CHARTS AT THE BOTTOM -->
+        <div class="lists-grid">
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2>🍩 Most Offered Items</h2>
+                <p class="panel-sub">Distribution of the most listed products &amp; services across companies</p>
+              </div>
+            </div>
+            <div class="donut-wrap">
+              <div class="donut-canvas-box">
+                <canvas id="donutOfferedCanvas"></canvas>
+                <div id="donutTooltipOffered" class="chart-tooltip hidden"></div>
+              </div>
+              <div id="donutLegendOffered" class="donut-legend"></div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h2>🍩 Most Demanded Items</h2>
+                <p class="panel-sub">Distribution of the most requested materials across companies</p>
+              </div>
+            </div>
+            <div class="donut-wrap">
+              <div class="donut-canvas-box">
+                <canvas id="donutDemandedCanvas"></canvas>
+                <div id="donutTooltipDemanded" class="chart-tooltip hidden"></div>
+              </div>
+              <div id="donutLegendDemanded" class="donut-legend"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -286,9 +361,10 @@
               Category
               <select id="prodCategory" required>
                 <option value="Medicine">Medicine</option>
+                <option value="Food">Food</option>
+                <option value="Plants">Plants</option>
                 <option value="Delivery">Delivery</option>
                 <option value="Wood">Wood</option>
-                <option value="Water">Water</option>
                 <option value="Stone">Stone</option>
                 <option value="Ores">Ores</option>
                 <option value="Electronics">Electronics</option>
@@ -317,8 +393,13 @@
               </select>
             </label>
             <label>
-              Price / Rate (SC or SC/km for delivery)
-              <input id="prodPrice" type="text" placeholder="e.g. 80 SC/u or 15 SC/km" />
+              Price / Rate (<span id="prodMaxHint">Max 500 SC</span>)
+              <div class="price-stepper">
+                <button type="button" class="step-btn" data-step="-10" data-target="prodPrice">−</button>
+                <input id="prodPrice" type="number" min="1" step="any" inputmode="decimal" placeholder="80" />
+                <button type="button" class="step-btn" data-step="10" data-target="prodPrice">+</button>
+                <span id="prodUnitTag" class="unit-tag">SC</span>
+              </div>
             </label>
             <label>
               Short Details
@@ -344,9 +425,10 @@
               Category
               <select id="demCategory" required>
                 <option value="Medicine">Medicine</option>
+                <option value="Food">Food</option>
+                <option value="Plants">Plants</option>
                 <option value="Delivery">Delivery</option>
                 <option value="Wood">Wood</option>
-                <option value="Water">Water</option>
                 <option value="Stone">Stone</option>
                 <option value="Ores">Ores</option>
                 <option value="Electronics">Electronics</option>
@@ -371,8 +453,13 @@
               <input id="demQty" type="text" placeholder="e.g. 200 units" />
             </label>
             <label>
-              Target / Max Price (SC or SC/km)
-              <input id="demMaxPrice" type="text" placeholder="e.g. 50 SC/u" />
+              Target / Max Price (<span id="demMaxHint">Max 500 SC</span>)
+              <div class="price-stepper">
+                <button type="button" class="step-btn" data-step="-10" data-target="demMaxPrice">−</button>
+                <input id="demMaxPrice" type="number" min="1" step="any" inputmode="decimal" placeholder="50" />
+                <button type="button" class="step-btn" data-step="10" data-target="demMaxPrice">+</button>
+                <span id="demUnitTag" class="unit-tag">SC</span>
+              </div>
             </label>
             <label>
               Urgency

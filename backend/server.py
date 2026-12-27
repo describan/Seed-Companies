@@ -11,6 +11,7 @@ Y abrir en el navegador:
 
 import json
 import mimetypes
+import re
 import secrets
 import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +23,50 @@ from database import get_connection, hash_password, init_db, verify_password
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 HOST = "127.0.0.1"
 PORT = 8000
+
+# Realistic maximum price caps (in SC) per category to prevent chart-breaking troll prices
+CATEGORY_MAX_PRICE_SC: dict[str, float] = {
+    "Medicine": 500,
+    "Food": 500,
+    "Plants": 500,
+    "Farming": 500,
+    "Cooking": 500,
+    "Food Processing": 500,
+    "Water Treatment": 500,
+    "Delivery": 1000,
+    "Wood": 5000,
+    "Stone": 5000,
+    "Ores": 5000,
+    "Fire Safety": 5000,
+    "Masonry": 5000,
+    "Carpentry": 5000,
+    "Stone Processing": 5000,
+    "Chemistry": 5000,
+    "Glassworking": 5000,
+    "Building": 10000,
+    "Tailoring": 10000,
+    "Electronics": 50000,
+    "Metalworking": 98000,
+    "Machines": 5000000,
+}
+DEFAULT_MAX_PRICE_SC = 5000
+
+
+def validate_price_for_category(price_text: str, category: str) -> str | None:
+    """Returns an English error message if the numeric price exceeds the category cap."""
+    if not price_text:
+        return None
+    if "-" in price_text and re.search(r"-\s*\d", price_text):
+        return "Price cannot be negative"
+    max_allowed = CATEGORY_MAX_PRICE_SC.get(category, DEFAULT_MAX_PRICE_SC)
+    numbers = re.findall(r"\d+(?:[.,]\d+)?", price_text)
+    for raw in numbers:
+        val = float(raw.replace(",", "."))
+        if val <= 0:
+            return "Price must be greater than 0 SC"
+        if val > max_allowed:
+            return f"Price exceeds the maximum allowed limit for {category} ({int(max_allowed):,} SC)"
+    return None
 
 
 class AppHandler(BaseHTTPRequestHandler):
@@ -317,6 +362,10 @@ class AppHandler(BaseHTTPRequestHandler):
         if not company_id or not name:
             return self.send_json(400, {"error": "Missing company or product/service name"})
 
+        price_err = validate_price_for_category(price_note, category)
+        if price_err:
+            return self.send_json(400, {"error": price_err})
+
         with get_connection() as conn:
             user = self.get_current_user(conn)
             if not user:
@@ -348,6 +397,10 @@ class AppHandler(BaseHTTPRequestHandler):
 
         if not company_id or not material_name:
             return self.send_json(400, {"error": "Missing company or material name"})
+
+        price_err = validate_price_for_category(max_price, category)
+        if price_err:
+            return self.send_json(400, {"error": price_err})
 
         with get_connection() as conn:
             user = self.get_current_user(conn)
@@ -468,6 +521,12 @@ class AppHandler(BaseHTTPRequestHandler):
             if not row or row["user_id"] != user["id"]:
                 return self.send_json(403, {"error": "No tienes permiso sobre este producto"})
 
+            category = (body.get("category") or "General").strip()
+            price_note = (body.get("price_note") or "").strip()
+            price_err = validate_price_for_category(price_note, category)
+            if price_err:
+                return self.send_json(400, {"error": price_err})
+
             conn.execute(
                 """
                 UPDATE products
@@ -477,9 +536,9 @@ class AppHandler(BaseHTTPRequestHandler):
                 (
                     (body.get("name") or "").strip(),
                     body.get("type", "producto"),
-                    (body.get("category") or "General").strip(),
+                    category,
                     body.get("availability", "disponible"),
-                    (body.get("price_note") or "").strip(),
+                    price_note,
                     (body.get("description") or "").strip(),
                     product_id,
                 ),
