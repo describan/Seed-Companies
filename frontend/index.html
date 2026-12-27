@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Company Network — Products, Services &amp; Nodes</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- TOP BAR: Search, Filters & Player Portal -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">🌐</div>
+      <div>
+        <h1>Company Network</h1>
+        <span id="modeBadge" class="mode-badge">Connecting...</span>
+      </div>
+    </div>
+
+    <div class="search-section">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input
+          id="searchInput"
+          type="text"
+          placeholder="Search product, service, category, or company (e.g. Medicine, Delivery, Wood)..."
+          autocomplete="off"
+        />
+        <button id="clearSearchBtn" class="clear-btn hidden" title="Clear search">✕</button>
+      </div>
+      <div class="filter-pills">
+        <button class="pill active" data-filter="all">All</button>
+        <button class="pill" data-filter="producto">Products</button>
+        <button class="pill" data-filter="servicio">Services</button>
+        <button class="pill" data-filter="disponible">Available</button>
+        <button class="pill" data-filter="potencial">Can Provide</button>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="view-toggle">
+        <button id="btnViewMap" class="toggle-btn active">🗺️ Map</button>
+        <button id="btnViewList" class="toggle-btn">📋 Directory</button>
+      </div>
+      <button id="btnPortal" class="primary-btn">
+        👤 <span id="portalBtnText">Sign In / My Company</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT -->
+  <main class="main-area">
+    <!-- VIEW 1: INTERACTIVE NODE MAP -->
+    <section id="mapView" class="map-view">
+      <canvas id="mapCanvas"></canvas>
+
+      <!-- Search summary & Legend -->
+      <div class="map-hud-left">
+        <div class="stats-card">
+          <div class="stat">
+            <strong id="statCompanies">0</strong>
+            <span>Companies</span>
+          </div>
+          <div class="stat">
+            <strong id="statProducts">0</strong>
+            <span>Products/Serv.</span>
+          </div>
+          <div class="stat highlight">
+            <strong id="statMatches">0</strong>
+            <span>Matches</span>
+          </div>
+        </div>
+        <div class="legend-card">
+          <div class="legend-item"><span class="dot green"></span> Available</div>
+          <div class="legend-item"><span class="dot blue"></span> On Request</div>
+          <div class="legend-item"><span class="dot amber"></span> Can Provide</div>
+          <div class="legend-tip">💡 Drag background to pan, scroll to zoom. Sign in to drag your own node.</div>
+        </div>
+      </div>
+
+      <!-- Zoom Controls -->
+      <div class="map-controls">
+        <button id="btnZoomIn" title="Zoom in">+</button>
+        <button id="btnZoomOut" title="Zoom out">−</button>
+        <button id="btnCenter" title="Center map">⌖</button>
+      </div>
+    </section>
+
+    <!-- VIEW 2: DIRECTORY CARDS -->
+    <section id="listView" class="list-view hidden">
+      <div id="directoryGrid" class="directory-grid"></div>
+    </section>
+
+    <!-- SIDE DRAWER: SELECTED COMPANY DETAILS -->
+    <aside id="detailDrawer" class="detail-drawer hidden">
+      <div class="drawer-header">
+        <div class="drawer-title-wrap">
+          <span id="drawerColorDot" class="company-dot"></span>
+          <div>
+            <h2 id="drawerName">Company</h2>
+            <span id="drawerSector" class="sector-tag">Sector</span>
+          </div>
+        </div>
+        <button id="closeDrawerBtn" class="icon-btn" title="Close">✕</button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="meta-row">
+          <span>👤 Owner: <strong id="drawerOwner"></strong></span>
+          <span>💬 Contact: <strong id="drawerContact"></strong></span>
+        </div>
+        <p id="drawerDesc" class="company-desc"></p>
+
+        <div class="drawer-section">
+          <h3>📦 Products &amp; Services</h3>
+          <div id="drawerProducts" class="products-list"></div>
+        </div>
+
+        <div class="drawer-section">
+          <h3>🔗 Map Connections</h3>
+          <div id="drawerLinks" class="links-list"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- MODAL: PLAYER PORTAL & COMPANY MANAGEMENT -->
+  <div id="portalModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalTitle">Player Portal</h2>
+        <button id="closeModalBtn" class="icon-btn">✕</button>
+      </div>
+
+      <!-- LOGIN / REGISTER SCREEN -->
+      <div id="authSection" class="modal-body">
+        <div class="auth-tabs">
+          <button id="tabLogin" class="auth-tab active">Sign In</button>
+          <button id="tabRegister" class="auth-tab">Create Account</button>
+        </div>
+
+        <form id="authForm" class="stack-form">
+          <label>
+            Username
+            <input id="authUsername" type="text" required placeholder="e.g. your_username" />
+          </label>
+          <label id="displayNameField" class="hidden">
+            Display Name (Player)
+            <input id="authDisplayName" type="text" placeholder="e.g. Your Name" />
+          </label>
+          <label>
+            Password
+            <input id="authPassword" type="password" required placeholder="••••" />
+          </label>
+          <p id="authError" class="form-error hidden"></p>
+          <button type="submit" class="primary-btn full-width" id="authSubmitBtn">Sign In</button>
+        </form>
+
+        <div class="demo-hint">
+          Create a new account in the <strong>Create Account</strong> tab to register your company,
+          list your products or services, and set rates in <strong>SC</strong> (or <strong>SC/km</strong> for delivery routes).
+        </div>
+      </div>
+
+      <!-- MANAGEMENT SCREEN (SIGNED IN) -->
+      <div id="dashboardSection" class="modal-body hidden">
+        <div class="user-bar">
+          <div>
+            Signed in as <strong id="loggedUserName"></strong>
+          </div>
+          <button id="btnLogout" class="secondary-btn small">Sign Out</button>
+        </div>
+
+        <!-- Company selector or new company button -->
+        <div class="company-selector-row">
+          <select id="myCompanySelect"></select>
+          <button id="btnNewCompany" class="secondary-btn small">+ New Company</button>
+        </div>
+
+        <!-- Company details form -->
+        <form id="companyForm" class="portal-box">
+          <h3>🏢 Company &amp; Node Details</h3>
+          <div class="form-grid">
+            <label>
+              Company Name
+              <input id="compName" type="text" required placeholder="e.g. Northwind Logistics" />
+            </label>
+            <label>
+              Sector
+              <input id="compSector" type="text" placeholder="e.g. Logistics, Mining..." />
+            </label>
+            <label>
+              In-game Contact
+              <input id="compContact" type="text" placeholder="e.g. @your_handle" />
+            </label>
+            <label>
+              Node Color on Map
+              <input id="compColor" type="color" value="#3b82f6" />
+            </label>
+          </div>
+          <label>
+            Description
+            <textarea id="compDesc" rows="2" placeholder="What does your company do?"></textarea>
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="primary-btn">Save Company</button>
+            <button type="button" id="btnDeleteCompany" class="danger-btn hidden">Delete Company</button>
+          </div>
+        </form>
+
+        <!-- Products and services manager -->
+        <div id="productsManager" class="portal-box hidden">
+          <h3>📦 Your Products &amp; Services</h3>
+          <form id="productForm" class="form-grid">
+            <label>
+              Product / Service Name
+              <input id="prodName" type="text" required placeholder="e.g. Refined Iron" />
+            </label>
+            <label>
+              Type
+              <select id="prodType">
+                <option value="producto">Product</option>
+                <option value="servicio">Service</option>
+              </select>
+            </label>
+            <label>
+              Category
+              <select id="prodCategory" required>
+                <option value="Medicine">Medicine</option>
+                <option value="Delivery">Delivery</option>
+                <option value="Wood">Wood</option>
+                <option value="Water">Water</option>
+                <option value="Stone">Stone</option>
+                <option value="Ores">Ores</option>
+                <option value="Electronics">Electronics</option>
+                <option value="Machines">Machines</option>
+                <option value="Fire Safety">Fire Safety</option>
+                <option value="Farming">Farming</option>
+                <option value="Cooking">Cooking</option>
+                <option value="Building">Building</option>
+                <option value="Masonry">Masonry</option>
+                <option value="Carpentry">Carpentry</option>
+                <option value="Tailoring">Tailoring</option>
+                <option value="Water Treatment">Water Treatment</option>
+                <option value="Food Processing">Food Processing</option>
+                <option value="Stone Processing">Stone Processing</option>
+                <option value="Metalworking">Metalworking</option>
+                <option value="Chemistry">Chemistry</option>
+                <option value="Glassworking">Glassworking</option>
+              </select>
+            </label>
+            <label>
+              Availability
+              <select id="prodAvail">
+                <option value="disponible">Available now</option>
+                <option value="bajo_pedido">On request</option>
+                <option value="potencial">Can provide (potential)</option>
+              </select>
+            </label>
+            <label>
+              Price / Rate (SC or SC/km for delivery)
+              <input id="prodPrice" type="text" placeholder="e.g. 80 SC/u or 15 SC/km" />
+            </label>
+            <label>
+              Short Details
+              <input id="prodDesc" type="text" placeholder="Quality, lead time..." />
+            </label>
+            <div class="form-actions full-span">
+              <button type="submit" class="primary-btn small">+ Add to Catalog</button>
+            </div>
+          </form>
+
+          <div id="myProductsList" class="my-products-list"></div>
+        </div>
+
+        <!-- Connections to other companies -->
+        <div id="linksManager" class="portal-box hidden">
+          <h3>🔗 Connect with Another Company</h3>
+          <form id="linkForm" class="inline-form">
+            <select id="linkTargetSelect"></select>
+            <input id="linkRelation" type="text" placeholder="Relation (e.g. partner, supplier)" value="partner" />
+            <button type="submit" class="secondary-btn small">Connect</button>
+          </form>
+          <div id="myLinksList" class="my-links-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
